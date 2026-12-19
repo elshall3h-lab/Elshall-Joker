@@ -6,13 +6,13 @@
  *    فكان كل نشر جديد غير مرئي حتى يمسح المستخدم الـ service worker بنفسه.
  *  - الأصول ذات الاسم المتغيّر (assets/index-XXXX.js و .css) تبقى من الكاش أولاً،
  *    لأن اسمها يتغيّر مع كل بناء، فلا داعي لطلبها من الشبكة كل مرة.
- *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 0d5a277e16c5 وقت البناء):
+ *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل f4a7cdee2260 وقت البناء):
  *    كل نشر = عامل جديد وكاش جديد، والقديم يتمسح عند التفعيل فلا تتراكم
  *    أصول الإصدارات السابقة حتى تمتلئ مساحة الجهاز.
  *  - النسخة الجديدة من العامل تاخد مكانها فوراً بلا أي تدخّل من المستخدم،
  *    ولا تُمسّ قاعدة البيانات (IndexedDB) ولا localStorage إطلاقاً.
  */
-const BUILD = '0d5a277e16c5';
+const BUILD = 'f4a7cdee2260';
 const scopePath = new URL(self.registration.scope).pathname;
 let scopeHash = 0;
 for (let i = 0; i < scopePath.length; i++) scopeHash = ((scopeHash * 31) + scopePath.charCodeAt(i)) >>> 0;
@@ -92,9 +92,11 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// من الشبكة أولاً، والكاش عند الانقطاع فقط.
-async function networkFirst(req, key) {
-  try {
+// من الشبكة أولاً، والكاش عند الانقطاع فقط. لكن الصفحة لا تنتظر شبكة بطيئة
+// أكثر من 700ms إن عندها نسخة كاش: تفتح فوراً وتتحدث في الخلفية، فلا تتأخر
+// شاشة الدخول أحياناً بسبب النت. فحص التحديث عند الفتح يجيب الجديد بنفس الجلسة.
+async function networkFirst(req, key, timeoutMs = 0) {
+  const network = (async () => {
     const res = await fetch(req, { cache: 'reload' });
     if (res && res.ok) {
       const copy = res.clone();
@@ -103,13 +105,28 @@ async function networkFirst(req, key) {
     }
     const hit = await caches.match(key);
     return hit || res;
-  } catch (err) {
-    const hit = await caches.match(key);
-    if (hit) return hit;
-    const shell = await caches.match(abs('index.html'));
-    if (shell) return shell;
-    throw err;
+  })();
+  if (!timeoutMs) {
+    try { return await network; } catch (err) {
+      const hit = await caches.match(key);
+      if (hit) return hit;
+      const shell = await caches.match(abs('index.html'));
+      if (shell) return shell;
+      throw err;
+    }
   }
+  const cached = await caches.match(key);
+  if (!cached) {
+    try { return await network; } catch (err) {
+      const shell = await caches.match(abs('index.html'));
+      if (shell) return shell;
+      throw err;
+    }
+  }
+  return Promise.race([
+    network.catch(() => cached),
+    new Promise((resolve) => setTimeout(() => resolve(cached.clone()), timeoutMs)),
+  ]);
 }
 
 // من الكاش أولاً. الأصول المبنية بأسماء متغيّرة ثابتة المحتوى فلا إعادة
@@ -162,7 +179,7 @@ self.addEventListener('fetch', (event) => {
   const isVersion = url.pathname.endsWith('/version.json');
 
   if (isDoc) {
-    event.respondWith(networkFirst(req, abs('index.html')));
+    event.respondWith(networkFirst(req, abs('index.html'), 700));
     return;
   }
   if (isVersion) {

@@ -1,0 +1,1 @@
+function e(e){return String(e||``).normalize(`NFKC`).replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g,``).replace(/\u0640/g,``).replace(/[\u0622\u0623\u0625\u0671]/g,`ا`).replace(/[\u0624]/g,`و`).replace(/[\u0626]/g,`ي`).replace(/\u0649/g,`ي`).replace(/\u0629/g,`ه`).replace(/[\u0660-\u0669]/g,e=>String(e.charCodeAt(0)-1632)).replace(/\s+/g,` `).trim().toLowerCase()}export{e as t};

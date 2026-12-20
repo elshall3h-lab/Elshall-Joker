@@ -1,0 +1,1 @@
+import{Sn as e,an as t}from"./index-CZRVwd7v.js";var n=e();function r({label:e=`طباعة`}){return(0,n.jsx)(`span`,{className:`no-print print-desktop`,children:(0,n.jsx)(t,{variant:`ghost`,icon:`print`,onClick:()=>window.print(),children:e})})}export{r as t};

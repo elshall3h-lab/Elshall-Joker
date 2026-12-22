@@ -1,0 +1,1 @@
+import{Sn as e,in as t}from"./index-DC5bweyS.js";var n=e();function r({value:e,width:r=160,height:i=46,showText:a=!1,className:o}){let s=t(e,{width:r,height:i,showText:a});return s?(0,n.jsx)(`span`,{className:o,style:{display:`inline-block`,lineHeight:0},dangerouslySetInnerHTML:{__html:s}}):null}export{r as t};

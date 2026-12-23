@@ -6,13 +6,13 @@
  *    فكان كل نشر جديد غير مرئي حتى يمسح المستخدم الـ service worker بنفسه.
  *  - الأصول ذات الاسم المتغيّر (assets/index-XXXX.js و .css) تبقى من الكاش أولاً،
  *    لأن اسمها يتغيّر مع كل بناء، فلا داعي لطلبها من الشبكة كل مرة.
- *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 99aded199e43 وقت البناء):
+ *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل ca3d4e022d1b وقت البناء):
  *    كل نشر = عامل جديد وكاش جديد، والقديم يتمسح عند التفعيل فلا تتراكم
  *    أصول الإصدارات السابقة حتى تمتلئ مساحة الجهاز.
  *  - النسخة الجديدة من العامل تاخد مكانها فوراً بلا أي تدخّل من المستخدم،
  *    ولا تُمسّ قاعدة البيانات (IndexedDB) ولا localStorage إطلاقاً.
  */
-const BUILD = '99aded199e43';
+const BUILD = 'ca3d4e022d1b';
 const scopePath = new URL(self.registration.scope).pathname;
 let scopeHash = 0;
 for (let i = 0; i < scopePath.length; i++) scopeHash = ((scopeHash * 31) + scopePath.charCodeAt(i)) >>> 0;
@@ -49,30 +49,21 @@ async function precache() {
     await Promise.all(urls.map((u) => cache.add(u).catch(() => undefined)));
 
     const discovered = new Set();
-    // مستويان: قطع كسولة (مسح الباركود مثلًا) ملفاتها مذكورة داخل قطع
-    // وسيطة لا في الحزمة الرئيسية، فلا بد نمشي وراها مستوى كمان عشان
-    // محرك المسح wasm يدخل الكاش ويشتغل أوفلاين من أول مرة.
-    let frontier = urls.filter((x) => /\.(js|css)$/.test(x));
-    for (let depth = 0; depth < 3 && frontier.length; depth++) {
-      const next = [];
-      for (const u of frontier) {
-        try {
-          const text = await (await fetch(u)).text();
-          if (u.endsWith('.js')) {
-            for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs|wasm))["'`]/g)) {
-              const found = abs('assets/' + m[1]);
-              if (!discovered.has(found)) { discovered.add(found); if (found.endsWith('.js')) next.push(found); }
-            }
-          } else {
-            for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
-              discovered.add(new URL(m[1].replace(/["']/g, ''), u).href);
-            }
+    for (const u of urls.filter((x) => /\.(js|css)$/.test(x))) {
+      try {
+        const text = await (await fetch(u)).text();
+        if (u.endsWith('.js')) {
+          for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs))["'`]/g)) {
+            discovered.add(abs('assets/' + m[1]));
           }
-        } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
-      }
-      frontier = next;
+        } else {
+          for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
+            discovered.add(new URL(m[1].replace(/["']/g, ''), u).href);
+          }
+        }
+      } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
     }
-    await Promise.all([...discovered].slice(0, 160).map((u) => cache.add(u).catch(() => undefined)));
+    await Promise.all([...discovered].slice(0, 80).map((u) => cache.add(u).catch(() => undefined)));
   } catch {
     /* partial shell: the fetch handler still fills the cache on first use */
   }

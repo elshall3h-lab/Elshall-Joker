@@ -1,0 +1,1 @@
+import{t as e}from"./docPdf-B8sqciae.js";import{It as t}from"./index-_AxHwYKi.js";import{n}from"./share-BHUCaDcP.js";async function r(r){let i=await e({title:r.title,subtitle:r.dateLabel,meta:[],columns:r.columns,widths:r.widths,rows:r.rows,summary:[[r.totalLabel,r.totalText]],shop:t(r.db)});return new File([i],n([r.title,r.date]),{type:`application/pdf`})}export{r as t};

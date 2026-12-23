@@ -1,0 +1,1 @@
+var e=null;function t(){let t=e;return e=null,t}var n=``;function r(e){n=e}function i(){let e=n;return n=``,e}export{i as n,t as r,r as t};

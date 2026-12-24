@@ -1,0 +1,1 @@
+import{on as e,wn as t}from"./index-BsNATJsZ.js";var n=t();function r({value:t,width:r=160,height:i=46,showText:a=!1,className:o}){let s=e(t,{width:r,height:i,showText:a});return s?(0,n.jsx)(`span`,{className:o,style:{display:`inline-block`,lineHeight:0},dangerouslySetInnerHTML:{__html:s}}):null}export{r as t};

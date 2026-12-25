@@ -1,0 +1,6 @@
+import{E as e,Ht as t,Mt as n,Nt as r,On as i,Tn as a,hn as o,pn as s,vn as c}from"./index-afZ3iybL.js";var l=i();function u(){let{rev:i}=n(),u=r(e=>t(e,`SELECT i.id, i.name, i.code,
+                COALESCE((SELECT SUM(s.qty) FROM item_stock s WHERE s.item_id = i.id), 0) AS qty,
+                i.reorder_level
+           FROM items i
+          WHERE i.reorder_level > 0
+          ORDER BY i.name`).filter(e=>Number(e.qty)<=Number(e.reorder_level)),[i]);return(0,l.jsxs)(`div`,{children:[(0,l.jsx)(c,{title:`أصناف تحت الحد الأدنى`,sub:`${u.length} صنف`,onBack:()=>e(`/home`)}),u.length===0?(0,l.jsx)(s,{title:`كل الأصناف فوق الحد`,hint:`مفيش صنف وصل حد إعادة الطلب`}):(0,l.jsx)(`div`,{className:`list`,children:u.map(t=>(0,l.jsxs)(`button`,{className:`row-card`,onClick:()=>e(`/items/edit/${t.id}`),children:[(0,l.jsx)(`span`,{className:`coin`,children:(0,l.jsx)(o,{name:`box`,size:16})}),(0,l.jsxs)(`span`,{className:`grow`,children:[(0,l.jsx)(`span`,{className:`t`,children:String(t.name)}),(0,l.jsxs)(`span`,{className:`s`,children:[String(t.code),` · المتاح `,a(Number(t.qty)),` · الحد `,a(Number(t.reorder_level))]})]}),(0,l.jsx)(`span`,{className:`amount`,style:{color:`var(--danger)`},children:a(Number(t.qty))})]},t.id))})]})}export{u as default};

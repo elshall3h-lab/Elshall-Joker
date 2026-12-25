@@ -1,0 +1,1 @@
+import{sn as e,wn as t}from"./index-BwxY68rZ.js";var n=t();function r({label:t=`طباعة`}){return(0,n.jsx)(`span`,{className:`no-print print-desktop`,children:(0,n.jsx)(e,{variant:`ghost`,icon:`print`,onClick:()=>window.print(),children:t})})}export{r as t};

@@ -6,13 +6,28 @@
  *    فكان كل نشر جديد غير مرئي حتى يمسح المستخدم الـ service worker بنفسه.
  *  - الأصول ذات الاسم المتغيّر (assets/index-XXXX.js و .css) تبقى من الكاش أولاً،
  *    لأن اسمها يتغيّر مع كل بناء، فلا داعي لطلبها من الشبكة كل مرة.
- *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 2c9f53ec399e وقت البناء):
+ *  - اسم الكاش مختوم برقم البناء نفسه (يُستبدل 73a90de26a4f وقت البناء):
  *    كل نشر = عامل جديد وكاش جديد، والقديم يتمسح عند التفعيل فلا تتراكم
  *    أصول الإصدارات السابقة حتى تمتلئ مساحة الجهاز.
  *  - النسخة الجديدة من العامل تاخد مكانها فوراً بلا أي تدخّل من المستخدم،
  *    ولا تُمسّ قاعدة البيانات (IndexedDB) ولا localStorage إطلاقاً.
+ *    (سلوك التفعيل الصامت الحالي باقٍ كما هو في هذه البروفة؛ مواءمته مع
+ *    النمط الموثق — تثبيت بلا تفعيل صامت وانتظار ضغطة «تحديث» — قرار
+ *    محمد، لم يُحسم هنا.)
+ *
+ * إصلاحات 26 ديسمبر 2026 (بروفة محلية):
+ *  - التثبيت خفيف: قبل skipWaiting تُخزَّن القشرة الأساسية فقط (الصفحة
+ *    وأصولها الرئيسية والأيقونات ومحرك قاعدة البيانات)، فلا يُجهض إغلاق
+ *    سريع للتطبيق تثبيتَ النسخة الجديدة وهي تنزّل ملفات كسولة ثقيلة.
+ *    الملفات الكسولة (قطع PDF/OCR والخطوط وملفات ocr/) تُخزَّن بعد
+ *    التفعيل في الخلفية، وما نقص منها يُستكمل عند فتحات لاحقة أو عند
+ *    أول استخدام.
+ *  - سباق الـ 700ms لم يعد صامتاً: لو فُتحت الصفحة من الكاش لسرعة الفتح
+ *    ووصل index أحدث في الخلفية، يُشعَر التطبيق فوراً برسالة
+ *    elshall-index-updated فيفحص ويحدّث في نفس الجلسة بدل انتظار
+ *    الفحص الدوري.
  */
-const BUILD = '2c9f53ec399e';
+const BUILD = '73a90de26a4f';
 const scopePath = new URL(self.registration.scope).pathname;
 let scopeHash = 0;
 for (let i = 0; i < scopePath.length; i++) scopeHash = ((scopeHash * 31) + scopePath.charCodeAt(i)) >>> 0;
@@ -28,55 +43,104 @@ const CORE = [
   './apple-touch-icon.png',
   './sql-wasm.wasm',
 ];
+/* ملفات OCR الثابتة الاسم: العامل واللغة العربية فقط. نوى Tesseract
+   الثلاث (كل واحدة ~3.9MB) لا تُخزَّن مسبقاً: المتصفح يختار واحدة منها
+   وقت التشغيل فتُخزَّن عند أول استخدام، بدل تنزيل الثلاث على حسابه. */
+const LAZY_FIXED = [
+  './ocr/worker.min.js',
+  './ocr/ara.traineddata.gz',
+];
 
 const abs = (path) => new URL(path, self.registration.scope).href;
 
-async function precache() {
+function bundleOf(html) {
+  const m = String(html || '').match(/assets\/index-[A-Za-z0-9_-]+\.js/);
+  return m ? m[0].split('/').pop() : '';
+}
+
+/** أصول الصفحة الرئيسية المسماة في index.html (السكربت والستايل الأساسيان). */
+async function indexAssets(cache) {
+  let html = '';
+  try {
+    const hit = cache ? await cache.match(abs('index.html')) : null;
+    if (hit) html = await hit.text();
+  } catch { /* نكمل بالشبكة */ }
+  if (!html) {
+    const res = await fetch(abs('index.html'), { cache: 'reload' });
+    html = await res.text();
+  }
+  return [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+    .map((m) => m[1])
+    .filter((u) => !/^(https?:|data:|mailto:|#|\/\/)/.test(u))
+    .map((u) => new URL(u, abs('')).href);
+}
+
+/** القشرة الأساسية فقط — هي وحدها ما ينتظره التثبيت قبل skipWaiting. */
+async function precacheCore() {
   const cache = await caches.open(CACHE);
   await Promise.all(CORE.map((u) => cache.add(abs(u)).catch(() => undefined)));
-  // The built page loads hashed scripts and styles: cache every one it names so
-  // the app opens offline on the very first visit, not only on the second.
-  // Lazy chunks (PDF/OCR libraries loaded on first use) and the local Cairo
-  // woff2 fonts are discovered from the main bundle/CSS and precached in the
-  // background too, so offline printing/import works before first online use.
   try {
-    const res = await fetch(abs('index.html'), { cache: 'reload' });
-    const html = await res.text();
-    const urls = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
-      .map((m) => m[1])
-      .filter((u) => !/^(https?:|data:|mailto:|#|\/\/)/.test(u))
-      .map((u) => new URL(u, abs('')).href);
+    const urls = await indexAssets(cache);
     await Promise.all(urls.map((u) => cache.add(u).catch(() => undefined)));
-
-    const discovered = new Set();
-    for (const u of urls.filter((x) => /\.(js|css)$/.test(x))) {
-      try {
-        const text = await (await fetch(u)).text();
-        if (u.endsWith('.js')) {
-          for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs))["'`]/g)) {
-            discovered.add(abs('assets/' + m[1]));
-          }
-        } else {
-          for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
-            discovered.add(new URL(m[1].replace(/["']/g, ''), u).href);
-          }
-        }
-      } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
-    }
-    await Promise.all([...discovered].slice(0, 80).map((u) => cache.add(u).catch(() => undefined)));
   } catch {
-    /* partial shell: the fetch handler still fills the cache on first use */
+    /* قشرة جزئية: معالج fetch يملأ الكاش عند أول استخدام */
   }
 }
 
+let lazyInFlight = null;
+/** الملفات الكسولة بعد التفعيل: قطع PDF/OCR والخطوط وملفات ocr/.
+ *  ما هو مخزَّن أصلاً لا يُنزَّل ثانية، فإعادة النداء عند كل فتحة رخيصة
+ *  وتستكمل ما أجهضه إغلاق سريع في مرة سابقة. */
+function precacheLazy() {
+  if (lazyInFlight) return lazyInFlight;
+  lazyInFlight = (async () => {
+    try {
+      const cache = await caches.open(CACHE);
+      const addIfMissing = async (u) => {
+        try {
+          if (await cache.match(u)) return;
+          await cache.add(u);
+        } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
+      };
+      const urls = await indexAssets(cache).catch(() => []);
+      const discovered = new Set(LAZY_FIXED.map((u) => abs(u)));
+      for (const u of urls.filter((x) => /\.(js|css)$/.test(x))) {
+        try {
+          const hit = await cache.match(u);
+          const text = hit ? await hit.text() : await (await fetch(u)).text();
+          if (u.endsWith('.js')) {
+            for (const m of text.matchAll(/["'`](?:\.\/)?(?:assets\/)?([A-Za-z0-9_.-]+\.(?:js|mjs))["'`]/g)) {
+              discovered.add(abs('assets/' + m[1]));
+            }
+          } else {
+            for (const m of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
+              discovered.add(new URL(m[1].replace(/["']/g, ''), u).href);
+            }
+          }
+        } catch { /* اكتشاف اختياري: الكاش يمتلئ عند أول استخدام */ }
+      }
+      await Promise.all([...discovered].slice(0, 80).map(addIfMissing));
+    } catch {
+      /* الخلفية اختيارية: أول استخدام يملأ الكاش */
+    } finally {
+      lazyInFlight = null;
+    }
+  })();
+  return lazyInFlight;
+}
+
 self.addEventListener('install', (event) => {
-  // النسخة الجديدة تاخد مكانها بمجرد ما تخلص تحميلها، من غير ما نستنى المستخدم
-  // يضغط أي حاجة: أي نشر جديد لازم يبان له من أول فتحة.
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  // النسخة الجديدة تاخد مكانها بمجرد ما تخلص قشرتها الأساسية، من غير ما
+  // تستنى تنزيل الملفات الكسولة ولا المستخدم يضغط أي حاجة: أي نشر جديد
+  // لازم يبان له من أول فتحة، وإغلاق سريع لا يجهض التثبيت.
+  event.waitUntil(precacheCore().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  // التطبيق يطلب استكمال الكسول بعد ما يفتح ويستقر، لو أجهض إغلاق سابق
+  // تخزينه بعد التفعيل. المخزَّن أصلاً لا يُنزَّل ثانية.
+  if (event.data === 'PRECACHE_LAZY') event.waitUntil(precacheLazy());
 });
 
 self.addEventListener('activate', (event) => {
@@ -90,22 +154,47 @@ self.addEventListener('activate', (event) => {
       ))
       .then(() => self.clients.claim())
   );
+  // الكسول بعد التفعيل وفي الخلفية: لا يعطّل claim ولا فتح التطبيق،
+  // وwaitUntil يبقي العامل حياً حتى يخلص أو يُغلق التطبيق (فيُستكمل
+  // عند فتحة لاحقة برسالة PRECACHE_LAZY).
+  event.waitUntil(precacheLazy());
 });
 
 // من الشبكة أولاً، والكاش عند الانقطاع فقط. لكن الصفحة لا تنتظر شبكة بطيئة
 // أكثر من 700ms إن عندها نسخة كاش: تفتح فوراً وتتحدث في الخلفية، فلا تتأخر
-// شاشة الدخول أحياناً بسبب النت. فحص التحديث عند الفتح يجيب الجديد بنفس الجلسة.
-async function networkFirst(req, key, timeoutMs = 0) {
+// شاشة الدخول أحياناً بسبب النت. ولو وصل في الخلفية index أحدث من اللي
+// اتفتح، بنشعر الصفحة فوراً (elshall-index-updated) فتفحص وتحدّث في نفس
+// الجلسة — قبل كده كان الوصول صامتاً والتطبيق يفضل على القديم لحد الفحص
+// الدوري أو الفتحة اللي بعدها.
+async function networkFirst(req, key, timeoutMs = 0, event = null) {
+  let servedFromCache = false;
   const network = (async () => {
     const res = await fetch(req, { cache: 'reload' });
     if (res && res.ok) {
       const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {});
+      let freshBundle = '';
+      try { freshBundle = bundleOf(await copy.clone().text()); } catch { /* لا إشعار */ }
+      const cache = await caches.open(CACHE);
+      let cachedBundle = '';
+      try {
+        const hit = await cache.match(key);
+        if (hit) cachedBundle = bundleOf(await hit.text());
+      } catch { /* لا مقارنة */ }
+      await cache.put(key, copy).catch(() => {});
+      if (servedFromCache && freshBundle && freshBundle !== cachedBundle) {
+        try {
+          const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+          clients.forEach((c) => c.postMessage({ type: 'elshall-index-updated', bundle: freshBundle }));
+        } catch { /* الفحص الدوري في التطبيق يلتقطه */ }
+      }
       return res;
     }
     const hit = await caches.match(key);
     return hit || res;
   })();
+  // الخلفية لازم تعيش بعد ما الصفحة تتخدم من الكاش، وإلا المتصفح يقتل
+  // العامل قبل وصول الجديد وإشعاره.
+  if (event) event.waitUntil(network.catch(() => undefined));
   if (!timeoutMs) {
     try { return await network; } catch (err) {
       const hit = await caches.match(key);
@@ -125,7 +214,10 @@ async function networkFirst(req, key, timeoutMs = 0) {
   }
   return Promise.race([
     network.catch(() => cached),
-    new Promise((resolve) => setTimeout(() => resolve(cached.clone()), timeoutMs)),
+    new Promise((resolve) => setTimeout(() => {
+      servedFromCache = true;
+      resolve(cached.clone());
+    }, timeoutMs)),
   ]);
 }
 
@@ -179,11 +271,11 @@ self.addEventListener('fetch', (event) => {
   const isVersion = url.pathname.endsWith('/version.json');
 
   if (isDoc) {
-    event.respondWith(networkFirst(req, abs('index.html'), 700));
+    event.respondWith(networkFirst(req, abs('index.html'), 700, event));
     return;
   }
   if (isVersion) {
-    event.respondWith(networkFirst(req, req.url));
+    event.respondWith(networkFirst(req, req.url, 0, event));
     return;
   }
   event.respondWith(cacheFirst(req));

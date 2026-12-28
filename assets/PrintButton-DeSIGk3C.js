@@ -1,1 +1,0 @@
-import{jn as e,mn as t}from"./index-8JixUbuc.js";var n=e();function r({label:e=`طباعة`}){return(0,n.jsx)(`span`,{className:`no-print print-desktop`,children:(0,n.jsx)(t,{variant:`ghost`,icon:`print`,onClick:()=>window.print(),children:e})})}export{r as t};
